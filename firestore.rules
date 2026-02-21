@@ -1,0 +1,67 @@
+rules_version = '2';
+
+service cloud.firestore {
+  match /databases/{database}/documents {
+    
+    // Helper function to check if user is authenticated
+    function isAuthenticated() {
+      return request.auth != null;
+    }
+    
+    // Helper function to check if user owns the document
+    function isOwner(userId) {
+      return isAuthenticated() && request.auth.uid == userId;
+    }
+    
+    // Users collection rules
+    match /users/{userId} {
+      // Only authenticated users can read public user profiles
+      allow read: if isAuthenticated();
+      
+      // Users can only create their own profile
+      allow create: if isOwner(userId);
+      
+      // Users can only update their own profile
+      allow update: if isOwner(userId);
+      
+      // Users can only delete their own profile
+      allow delete: if isOwner(userId);
+      
+      // List operation
+      allow list: if isAuthenticated();
+
+      // Private data sub-collection
+      match /private/{document} {
+        // ONLY the owner can read or write their private info
+        allow read, write: if isOwner(userId);
+      }
+    }
+    
+    // Requests collection rules
+    match /requests/{requestId} {
+      // Users can only read requests where they are the sender or receiver
+      allow read: if isAuthenticated() && 
+        (resource.data.senderId == request.auth.uid || 
+         resource.data.receiverId == request.auth.uid);
+      
+      // Users can create requests if they are the sender
+      allow create: if isAuthenticated() && 
+        request.resource.data.senderId == request.auth.uid;
+      
+      // Users can update requests if they are the sender or receiver
+      // This allows accepting/rejecting (receiver) or cancelling (sender)
+      allow update: if isAuthenticated() && 
+        (resource.data.senderId == request.auth.uid || 
+         resource.data.receiverId == request.auth.uid);
+      
+      // Users can delete requests if they are the sender
+      allow delete: if isAuthenticated() && 
+        resource.data.senderId == request.auth.uid;
+    }
+    
+    // Deny all other access
+    match /{document=**} {
+      allow read, write: if false;
+    }
+  }
+}
